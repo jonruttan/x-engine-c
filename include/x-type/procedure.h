@@ -94,6 +94,9 @@ x_obj_t *x_type_procedure_register(x_obj_t *p_base, x_obj_t *p_args);
 x_obj_t *x_type_procedure_struct(x_obj_t *p_base, x_obj_t *p_args);
 /** Type-dispatch make callback for PROCEDURE. */
 x_obj_t *x_type_procedure_make(x_obj_t *p_base, x_obj_t *p_args);
+/** Evaluate a call's arguments into stack pairs and extend the closure's
+ *  environment over them. */
+x_obj_t *x_type_procedure_extend(x_obj_t *p_base, x_obj_t *p_args);
 /** Type-dispatch call callback -- evaluate a procedure application. */
 x_obj_t *x_type_procedure_call(x_obj_t *p_base, x_obj_t *p_args);
 /** Non-TCO apply path for (apply f args). */

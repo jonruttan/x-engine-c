@@ -13,6 +13,16 @@ alongside the library changes they landed with.
 
 ## Unreleased
 
+**A closure call makes fewer objects** ([#139]). The arguments are
+evaluated into stack pairs and bound from there, so no argument list is
+made on the heap, and a body of one form is handed to the trampoline
+without a save-stack entry. A call of `p` arguments makes `3 + 2p`
+objects where it made `4 + 3p`. Both hold only while the eval-list and
+eval-body-tco slots keep their default routines; a coverage or profile
+build keeps the save-stack entry.
+
+[#139]: https://github.com/jonruttan/x-engine-c/pull/139
+
 **`x-version` reads "0.2.0".** `ext/x-expr` moves to its 0.2.0 release,
 which carries the version bump, the changelog, a plain MIT-0 licence text
 and corrected examples. Nothing the engine compiles changes except the
