@@ -169,3 +169,46 @@ stands for the child's own symbol of its spelling, and the form runs.
 ```
 ---
     *** ERROR: ok
+
+### a call's arguments are evaluated left to right
+
+```scheme
+((fn (_ a b) ()) (error "first") (error "second"))
+```
+---
+    *** ERROR: first
+
+### an argument no parameter takes is still evaluated
+
+```scheme
+((fn (_ a) (error "skipped")) 1 (error "evaluated"))
+```
+---
+    *** ERROR: evaluated
+
+### a parameter with no argument is nil
+
+```scheme
+((fn (_ a b) (match ((eq? b ()) (match ((= a 1) (error "nil")) (#t (error "no")))) (#t (error "no")))) 1)
+```
+---
+    *** ERROR: nil
+
+### a rest parameter takes the values left, and a bare one the callee too
+
+```scheme
+(def r ((fn (_ a . more) more) 1 (+ 1 1) (+ 1 2)))
+(def all ((fn every every) 7))
+(match ((= (first r) 2) (match ((= (first (rest r)) 3) (match ((eq? (rest (rest r)) ()) (match ((= (first (rest all)) 7) (error "bound")) (#t (error "no")))) (#t (error "no")))) (#t (error "no")))) (#t (error "no")))
+```
+---
+    *** ERROR: bound
+
+### an argument is evaluated in the caller's environment, not the new one
+
+```scheme
+(def a 5)
+((fn (_ a b) (match ((= b 5) (error "caller's")) (#t (error "frame's")))) 1 a)
+```
+---
+    *** ERROR: caller's

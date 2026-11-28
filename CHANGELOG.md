@@ -13,13 +13,14 @@ alongside the library changes they landed with.
 
 ## Unreleased
 
-**A closure call makes fewer objects** ([#139]). The arguments are
-evaluated into stack pairs and bound from there, so no argument list is
-made on the heap, and a body of one form is handed to the trampoline
-without a save-stack entry. A call of `p` arguments makes `3 + 2p`
-objects where it made `4 + 3p`. Both hold only while the eval-list and
-eval-body-tco slots keep their default routines; a coverage or profile
-build keeps the save-stack entry.
+**A closure call makes fewer objects** ([#139]). `env-extend` takes the
+callee as a fourth argument and, given one, evaluates each argument as it
+binds its parameter, so a call makes no argument list. `eval-body-tco`
+takes the body's environment as a second argument and pushes the caller's
+onto the save-stack only over a body's non-tail forms, so a body of one
+form pushes nothing; callers no longer push it. A call of `p` arguments
+makes `3 + 2p` objects where it made `4 + 3p`. A routine in either slot
+takes the new arguments.
 
 [#139]: https://github.com/jonruttan/x-engine-c/pull/139
 

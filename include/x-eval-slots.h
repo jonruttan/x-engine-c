@@ -88,7 +88,7 @@ enum x_eval_slot_enum
 	/** x_eval_body(). Arguments: (body). Types: (object). */
 	X_SLOT_EVAL_BODY,
 
-	/** x_eval_body_tco(). Arguments: (body). Types: (object). */
+	/** x_eval_body_tco(). Arguments: (body, env). Types: (object, object). */
 	X_SLOT_EVAL_BODY_TCO,
 
 	/** x_eval_tco_trampoline(). Arguments: (result). Types: (object). */
@@ -113,8 +113,8 @@ enum x_eval_slot_enum
 	 *  Types: (object, object, object). */
 	X_SLOT_ENV_BIND,
 
-	/** x_env_extend(). Arguments: (parent, params, values).
-	 *  Types: (object, object, object). */
+	/** x_env_extend(). Arguments: (parent, params, values, callee).
+	 *  Types: (object, object, object, object). */
 	X_SLOT_ENV_EXTEND,
 
 	/** x_alist_bst_lookup(). Arguments: (tree, symbol). Types: (object, object). */

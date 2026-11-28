@@ -203,7 +203,7 @@ x_obj_t *x_type_operative_call(x_obj_t *p_base, x_obj_t *p_args)
 
 	/* The body's environment: a child of the captured one, with the
 	 * formals bound to the unevaluated args. */
-	p_env = x_eval_call_or(p_base, X_SLOT_ENV_EXTEND, x_env_extend, x_argrun({ .p = p_captured_env }, { .p = p_params }, { .p = p_unevaluated_args }));
+	p_env = x_eval_call_or(p_base, X_SLOT_ENV_EXTEND, x_env_extend, x_argrun({ .p = p_captured_env }, { .p = p_params }, { .p = p_unevaluated_args }, { .p = NULL }));
 
 	/* Bind the env-param to the caller's env.  Only route from body
 	 * back into caller's scope (via eval/tail-eval). */

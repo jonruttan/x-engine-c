@@ -260,11 +260,10 @@ static char *test_slots_eval(void)
 
 	/* The tail of a body is deferred, and the trampoline delivers it.  The
 	 * body routine is called as a procedure call calls it: with the
-	 * caller's environment saved. */
-	x_tco_env_save(p_base);
-	p_direct = x_eval_tco_trampoline(p_base, x_argrun({ .p = x_eval_body_tco(p_base, x_argrun({ .p = p_list })) }));
-	x_tco_env_save(p_base);
+	 * environment the body runs in. */
+	p_direct = x_eval_tco_trampoline(p_base, x_argrun({ .p = x_eval_body_tco(p_base, x_argrun({ .p = p_list }, { .p = x_eval_field_env(p_base) })) }));
 	args[0].p = p_list;
+	args[1].p = x_eval_field_env(p_base);
 	p_ret = SLOT(p_base, X_SLOT_EVAL_BODY_TCO, args);
 	args[0].p = p_ret;
 	p_ret = SLOT(p_base, X_SLOT_EVAL_TCO_TRAMPOLINE, args);
@@ -338,7 +337,7 @@ static char *test_slots_call(void)
 static char *test_slots_env(void)
 {
 	x_obj_t *p_base, *p_env, *p_child, *p_sym, *p_param, *p_val, *p_cell;
-	x_obj_t args[3] = { { .p = NULL }, { .p = NULL }, { .p = NULL } };
+	x_obj_t args[4] = { { .p = NULL }, { .p = NULL }, { .p = NULL }, { .p = NULL } };
 
 	p_base = test_make_base();
 	p_env = x_eval_field_env(p_base);

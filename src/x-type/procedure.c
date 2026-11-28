@@ -161,62 +161,11 @@ x_obj_t *x_type_procedure_make(x_obj_t *p_base, x_obj_t *p_args)
 }
 
 /**
- * Evaluate a call's arguments and make the environment its body runs in.
- *
- * One level of recursion an argument: the value is held in a stack pair
- * linked after the one before it, and the last level extends the closure's
- * environment over the finished list, so the arguments never reach the
- * heap as a list.  The pairs carry a NULL type slot, as the self-passing
- * head does, and x_env_extend materializes them when a variadic parameter
- * binds the spine itself.
- *
- * @param p_base  x_obj_t* -- Base (execution context)
- * @param p_args  x_obj_t* -- Argument vector: (procedure, unevaluated-args,
- *                            head, last), where head is the stack pair
- *                            holding the procedure and last the pair the
- *                            next value links after
- * @return The body's environment
- * @see x_eval_list for the heap list this stands in for
- */
-x_obj_t *x_type_procedure_extend(x_obj_t *p_base, x_obj_t *p_args)
-{
-	x_obj_t *p_proc = x_obj(p_args[0]);
-	x_obj_t *p_exprs = x_obj(p_args[1]);
-	x_obj_t *p_head = x_obj(p_args[2]);
-	x_obj_t *p_last = x_obj(p_args[3]);
-	x_obj_t *p_env;
-	x_obj_t **p_cell = x_heap_root_slot(p_base);
-	x_spair_t root = x_obj_set((x_obj_t *)x_type_pair_obj, X_OBJ_FLAG_NONE,
-		{ NULL }, { NULL });
-	x_spair_t link = x_obj_set(NULL, X_OBJ_FLAG_NONE, { NULL }, { NULL });
-
-	if (x_obj_isnil(p_base, p_exprs)) {
-		return x_eval_call(p_base, X_SLOT_ENV_EXTEND, x_argrun({ .p = x_procenv(p_proc) }, { .p = x_procparams(p_proc) }, { .p = p_head }));
-	}
-
-	x_eval_spine_guard(p_base, p_exprs);
-
-	/* Root the remaining expressions, then the value beside them. */
-	x_firstobj((x_obj_t *)root) = p_exprs;
-	x_heap_root_push(p_cell, root);
-
-	x_restobj((x_obj_t *)root) = x_eval_call(p_base, X_SLOT_EVAL, x_argrun({ .p = x_firstobj(p_exprs) }));
-	x_firstobj((x_obj_t *)link) = x_restobj((x_obj_t *)root);
-	x_restobj(p_last) = (x_obj_t *)link;
-
-	p_env = x_type_procedure_extend(p_base, x_argrun({ .p = p_proc }, { .p = x_restobj(p_exprs) }, { .p = p_head }, { .p = (x_obj_t *)link }));
-
-	x_heap_root_pop(p_cell);
-
-	return p_env;
-}
-
-/**
  * Type-dispatch call callback: evaluate a procedure application (TCO).
  *
  * For wrapped combiners (applicatives), dispatches to the underlying
  * combiner with evaluated arguments.  For plain closures, extends the
- * environment, pushes a save-stack frame, and enters the body via TCO.
+ * environment and enters the body via TCO.
  *
  * @details
  * Two dispatch paths based on X_OBJ_FLAG_WRAP:
@@ -227,17 +176,10 @@ x_obj_t *x_type_procedure_extend(x_obj_t *p_base, x_obj_t *p_args)
  * This is how @c (wrap op) creates an applicative from an operative.
  *
  * **Plain closure** (no WRAP flag): Makes a child of the closure's
- * environment with the parameters bound, pushes the caller's environment
- * onto the save-stack, makes the child current, and enters the body via
- * x_eval_body_tco for tail-call optimization -- the trampoline loop in
- * x_eval makes the saved environment current again when the TCO chain
- * completes.
- *
- * While the eval-list slot holds x_eval_list the arguments are evaluated
- * into stack pairs (x_type_procedure_extend) and no list is made.  While
- * the eval-body-tco slot holds x_eval_body_tco a body of one form is
- * handed to the trampoline directly: nothing runs between the push and
- * the pop of its save-stack entry, so none is made.
+ * environment, each argument evaluated as its parameter is bound
+ * (x_env_extend), and enters the body in it via x_eval_body_tco for
+ * tail-call optimization -- the trampoline loop in x_eval makes the
+ * caller's environment current again when the TCO chain completes.
  *
  * @param p_base  x_obj_t* -- Base (execution context)
  * @param p_args  x_obj_t* -- (procedure . unevaluated-args)
@@ -251,12 +193,7 @@ x_obj_t *x_type_procedure_call(x_obj_t *p_base, x_obj_t *p_args)
 		*p_evaled_args;
 	x_obj_t *p_combiner;
 	x_obj_t *p_call_args;
-	x_obj_t *p_body = x_procbody(p_proc);
 	x_obj_t *p_env;
-	/* Self-passing stack pair (zero allocation).  Safe across the TCO
-	 * deferral below because x_env_extend materializes this head on the
-	 * heap if a bare-variadic param binds the spine itself. */
-	x_spair_t sp = x_obj_set(NULL, X_OBJ_FLAG_NONE, { p_proc }, { NULL });
 
 	/* Wrapped combiner: dispatch to underlying combiner with eval'd args. */
 	if (x_obj_flags(p_proc) & X_OBJ_FLAG_WRAP) {
@@ -267,49 +204,11 @@ x_obj_t *x_type_procedure_call(x_obj_t *p_base, x_obj_t *p_args)
 		return x_eval_call_or(p_base, X_SLOT_OBJ_PRIM_CALL, x_obj_prim_call, x_argrun({ .p = p_call_args }));
 	}
 
-	/* The body runs in a child of the closure's environment. */
-	if (x_eval_slots_isset(p_base)
-		&& x_eval_slot(p_base, X_SLOT_EVAL_LIST) == x_eval_list) {
-		p_env = x_type_procedure_extend(p_base, x_argrun({ .p = p_proc }, { .p = p_unevaluated_args }, { .p = (x_obj_t *)sp }, { .p = (x_obj_t *)sp }));
-	} else {
-		/* Eval each argument in the current env. */
-		x_restobj((x_obj_t *)sp) = x_eval_call_or(p_base, X_SLOT_EVAL_LIST, x_eval_list, x_argrun({ .p = p_unevaluated_args }));
-		p_env = x_eval_call_or(p_base, X_SLOT_ENV_EXTEND, x_env_extend, x_argrun({ .p = x_procenv(p_proc) }, { .p = x_procparams(p_proc) }, { .p = (x_obj_t *)sp }));
-	}
+	/* The body runs in a child of the closure's environment, each
+	 * argument evaluated in the current one as its parameter is bound. */
+	p_env = x_eval_call_or(p_base, X_SLOT_ENV_EXTEND, x_env_extend, x_argrun({ .p = x_procenv(p_proc) }, { .p = x_procparams(p_proc) }, { .p = p_unevaluated_args }, { .p = p_proc }));
 
-#if !defined(X_COV) && !defined(X_PROFILE)
-	/* A body of one form: its tail is all of it.  A coverage or profile
-	 * build leaves it to x_eval_body_tco, which marks the body cell. */
-	if (x_eval_slots_isset(p_base)
-		&& x_eval_slot(p_base, X_SLOT_EVAL_BODY_TCO) == x_eval_body_tco
-		&& ! x_obj_isnil(p_base, p_body)) {
-		x_eval_spine_guard(p_base, p_body);
-
-		if (x_obj_isnil(p_base, x_restobj(p_body))
-			&& ! x_obj_isnil(p_base, x_firstobj(p_body))) {
-			x_firstobj(x_eval_field_tco_expr(p_base)) = x_firstobj(p_body);
-
-			if (x_obj_isnil(p_base,
-				x_firstobj(x_eval_field_tco_env(p_base)))) {
-				/* Hand the trampoline the environment to restore. */
-				x_firstobj(x_eval_field_tco_env(p_base))
-					= x_eval_field_env(p_base);
-			}
-
-			x_eval_field_env(p_base) = p_env;
-
-			return NULL;
-		}
-	}
-#endif /* !X_COV && !X_PROFILE */
-
-	/* Push the caller's environment onto the save-stack; the trampoline
-	 * makes it current again after the body's tail. */
-	x_tco_env_save(p_base);
-
-	x_eval_field_env(p_base) = p_env;
-
-	return x_eval_call_or(p_base, X_SLOT_EVAL_BODY_TCO, x_eval_body_tco, x_argrun({ .p = p_body }));
+	return x_eval_call_or(p_base, X_SLOT_EVAL_BODY_TCO, x_eval_body_tco, x_argrun({ .p = x_procbody(p_proc) }, { .p = p_env }));
 }
 
 /**
@@ -344,7 +243,7 @@ x_obj_t *x_type_procedure_apply(x_obj_t *p_base, x_obj_t *p_args)
 	{
 	x_spair_t sp = x_obj_set(NULL, X_OBJ_FLAG_NONE,
 		{ p_proc }, { x_restobj(p_args) });
-	x_eval_field_env(p_base) = x_eval_call_or(p_base, X_SLOT_ENV_EXTEND, x_env_extend, x_argrun({ .p = x_procenv(p_proc) }, { .p = x_procparams(p_proc) }, { .p = (x_obj_t *)&sp }));
+	x_eval_field_env(p_base) = x_eval_call_or(p_base, X_SLOT_ENV_EXTEND, x_env_extend, x_argrun({ .p = x_procenv(p_proc) }, { .p = x_procparams(p_proc) }, { .p = (x_obj_t *)&sp }, { .p = NULL }));
 	}
 
 	p_result = x_eval_call_or(p_base, X_SLOT_EVAL_BODY, x_eval_body, x_argrun({ .p = x_procbody(p_proc) }));

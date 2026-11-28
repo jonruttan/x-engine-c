@@ -12,6 +12,8 @@
  */
 #include "x-env.h"
 #include "x-eval-slots.h"
+#include "x-eval.h"
+#include "x-heap.h"
 #include "x-alist.h"
 #include "x-type/list.h"
 #include "x-type/symbol.h"
@@ -208,10 +210,11 @@ x_obj_t *x_env_bind(x_obj_t *p_base, x_obj_t *p_args)
  * parameter to one value, then the rest.
  *
  * @param p_base  x_obj_t* -- Base (execution context)
- * @param p_args  x_obj_t* -- Argument run: (parent, params, values) --
- *                            the environment the new one is a child of,
- *                            the parameter list (or a single symbol for
- *                            variadic), and the value list
+ * @param p_args  x_obj_t* -- Argument run: (parent, params, values,
+ *                            callee) -- the environment the new one is a
+ *                            child of, the parameter list (or a single
+ *                            symbol for variadic), the value list, and
+ *                            the procedure being called or nil
  * @return x_obj_t* -- The new environment
  *
  * @details **The parent is never modified.**  The bindings are new cells
@@ -219,6 +222,16 @@ x_obj_t *x_env_bind(x_obj_t *p_base, x_obj_t *p_args)
  *          values than parameters binds the remainder to nil, symmetric
  *          with surplus values, which are ignored once the parameters run
  *          out.
+ *
+ * @details **A callee makes the values expressions.**  The callee is the
+ *          first value, and each expression after it is evaluated in the
+ *          current environment as its parameter is bound, so a call's
+ *          arguments are never a list of their own.  What no parameter
+ *          takes one at a time -- a variadic's remainder, a surplus -- is
+ *          evaluated through the eval-list slot.  The bindings are a
+ *          chain no evaluation changes, and the environment is made over
+ *          it last: a continuation taken in one argument and entered
+ *          twice finds no frame to share.
  *
  * @note The variadic case (bare symbol for p_params) binds the ENTIRE
  *       remaining value list, not just one value.  This implements
@@ -232,22 +245,38 @@ x_obj_t *x_env_extend(x_obj_t *p_base, x_obj_t *p_args)
 	x_obj_t *p_parent = x_obj(p_args[0]);
 	x_obj_t *p_params = x_obj(p_args[1]);
 	x_obj_t *p_vals = x_obj(p_args[2]);
-	x_obj_t *p_env = x_env_make(p_base, p_parent);
+	x_obj_t *p_callee = x_obj(p_args[3]);
+	x_obj_t *p_self = p_callee;
+	x_obj_t *p_env;
 	x_obj_t *p_pair;
 	x_obj_t *p_val;
 	x_obj_t **pp_spine;
+	x_obj_t **p_cell = x_heap_root_slot(p_base);
+	x_spair_t root = x_obj_set((x_obj_t *)x_type_pair_obj, X_OBJ_FLAG_NONE,
+		{ NULL }, { NULL });
+
+	/* Root the bindings made so far across the evaluations to come. */
+	x_heap_root_push(p_cell, root);
 
 	while ( ! x_obj_isnil(p_base, p_params)) {
 		/* Variadic: single symbol binds to entire remaining arg list. */
 		if (x_obj_type_issymbol(p_base, p_params)) {
+			if ( ! x_obj_isnil(p_base, p_callee)) {
+				p_vals = x_eval_call_or(p_base, X_SLOT_EVAL_LIST, x_eval_list, x_argrun({ .p = p_vals }));
+
+				if ( ! x_obj_isnil(p_base, p_self)) {
+					p_vals = x_mklist(p_base, p_self, p_vals);
+				}
+			}
+
 			/* Callers self-pass via transient stack pairs (NULL type
-			 * slot) at the head of p_vals -- x_type_procedure_call's sp,
-			 * x_callable_apply sites' stack-built arg lists.  A bare-
-			 * variadic binding captures the spine itself, and the binding
-			 * outlives those frames (TCO defers the body to the
-			 * trampoline; apply-path closures can escape with the env),
-			 * so materialize every leading stack pair on the heap.  Heap
-			 * spines carry x_type_pair_obj and pass through untouched. */
+			 * slot) at the head of p_vals -- x_callable_apply sites'
+			 * stack-built arg lists.  A bare-variadic binding captures
+			 * the spine itself, and the binding outlives those frames
+			 * (TCO defers the body to the trampoline; apply-path
+			 * closures can escape with the env), so materialize every
+			 * leading stack pair on the heap.  Heap spines carry
+			 * x_type_pair_obj and pass through untouched. */
 			for (pp_spine = &p_vals;
 				*pp_spine != NULL && x_obj_type(*pp_spine) == NULL;
 				pp_spine = &x_restobj(*pp_spine)) {
@@ -256,22 +285,45 @@ x_obj_t *x_env_extend(x_obj_t *p_base, x_obj_t *p_args)
 			}
 
 			p_pair = x_mkspair(p_base, X_OBJ_FLAG_NONE, p_params, p_vals);
-			x_env_bindings(p_env) = x_mkspair(p_base, X_OBJ_FLAG_NONE,
-				p_pair, x_env_bindings(p_env));
+			x_firstobj((x_obj_t *)root) = x_mkspair(p_base, X_OBJ_FLAG_NONE,
+				p_pair, x_firstobj((x_obj_t *)root));
+			p_vals = NULL;
 
-			return p_env;
+			break;
 		}
 
 		/* One parameter to one value; a missing value is nil. */
-		p_val = x_obj_isnil(p_base, p_vals) ? NULL : x_firstobj(p_vals);
+		if ( ! x_obj_isnil(p_base, p_self)) {
+			p_val = p_self;
+			p_self = NULL;
+		} else if (x_obj_isnil(p_base, p_vals)) {
+			p_val = NULL;
+		} else if (x_obj_isnil(p_base, p_callee)) {
+			p_val = x_firstobj(p_vals);
+			p_vals = x_restobj(p_vals);
+		} else {
+			x_eval_spine_guard(p_base, p_vals);
+			p_val = x_eval_call_or(p_base, X_SLOT_EVAL, x_eval, x_argrun({ .p = x_firstobj(p_vals) }));
+			p_vals = x_restobj(p_vals);
+		}
+
 		p_pair = x_mkspair(p_base, X_OBJ_FLAG_NONE,
 			x_firstobj(p_params), p_val);
-		x_env_bindings(p_env) = x_mkspair(p_base, X_OBJ_FLAG_NONE,
-			p_pair, x_env_bindings(p_env));
+		x_firstobj((x_obj_t *)root) = x_mkspair(p_base, X_OBJ_FLAG_NONE,
+			p_pair, x_firstobj((x_obj_t *)root));
 
 		p_params = x_restobj(p_params);
-		p_vals = x_obj_isnil(p_base, p_vals) ? NULL : x_restobj(p_vals);
 	}
+
+	/* A call evaluates every argument, taken by a parameter or not. */
+	if ( ! x_obj_isnil(p_base, p_callee) && ! x_obj_isnil(p_base, p_vals)) {
+		x_eval_call_or(p_base, X_SLOT_EVAL_LIST, x_eval_list, x_argrun({ .p = p_vals }));
+	}
+
+	p_env = x_env_make(p_base, p_parent);
+	x_env_bindings(p_env) = x_firstobj((x_obj_t *)root);
+
+	x_heap_root_pop(p_cell);
 
 	return p_env;
 }

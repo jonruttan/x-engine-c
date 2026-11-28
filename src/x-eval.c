@@ -528,40 +528,36 @@ x_obj_t *x_eval_body(x_obj_t *p_base, x_obj_t *p_args)
 }
 
 /**
- * Evaluate a body with full tail-call optimization.
+ * Evaluate a body in an environment with full tail-call optimization.
  *
- * Non-tail expressions are evaluated normally. The tail (last)
- * expression is stored in the TCO expr slot instead of being evaluated
- * directly, and the caller's saved environment is captured in
- * tco-env so the trampoline can restore it after the tail call.
+ * Makes the body's environment current.  Non-tail expressions are
+ * evaluated normally.  The tail (last) expression is stored in the TCO
+ * expr slot instead of being evaluated directly, and the caller's
+ * environment is captured in tco-env so the trampoline can restore it
+ * after the tail call.
  *
- * On early exit (nil tail) or empty body, pops the save-stack and makes
- * the environment it held current again.
+ * On early exit (nil tail) or empty body, makes the caller's environment
+ * current again.
  *
  * @param p_base  x_obj_t* -- Base (execution context)
- * @param p_args  x_obj_t* -- Argument run: (body), the list of body
- *                            expressions
+ * @param p_args  x_obj_t* -- Argument run: (body, env) -- the list of
+ *                            body expressions and the environment they
+ *                            run in
  * @return x_obj_t* -- Result of non-tail expressions, or NULL when
  *                      tail expression is deferred to the trampoline
  *
- * @details **Save-stack protocol.**  The caller (fn/let dispatch)
- *          pushes the environment it is leaving onto save_stack BEFORE
- *          calling this function (x_tco_env_save), so it can be made
- *          current again after the tail call completes.
+ * @details **Save-stack protocol.**  The environment current on entry is
+ *          the caller's.  It is pushed onto save_stack before the first
+ *          non-tail expression and popped at the tail, so it is held over
+ *          a body's non-tail forms and nowhere else: a body of one form
+ *          pushes nothing.
  *
  * @details **tco_env capture.**  When the tail expression is reached
  *          (last element of body), this function checks whether
- *          tco_env is still nil.  If so, it copies the save-stack top
- *          into tco_env, providing the env snapshot that x_eval's
+ *          tco_env is still nil.  If so, it stores the caller's
+ *          environment there, providing the env snapshot that x_eval's
  *          trampoline will use for restoration.  If tco_env is already
  *          set (by a prior TCO iteration), the existing value is kept.
- *
- * @details **Save-stack pop.**  After capturing tco_env (or on early
- *          exit), the save-stack is popped.  On the normal tail-call
- *          path this is a simple pop (the trampoline in x_eval handles
- *          restore).  On early exit (nil tail or empty body), this
- *          function does a full restore from the popped frame before
- *          returning, since no trampoline iteration will follow.
  *
  * @note When X_COV is defined, marks each body cell with X_OBJ_FLAG_COV;
  *       when X_PROFILE is, counts it (x_eval_reached).
@@ -572,10 +568,14 @@ x_obj_t *x_eval_body(x_obj_t *p_base, x_obj_t *p_args)
 x_obj_t *x_eval_body_tco(x_obj_t *p_base, x_obj_t *p_args)
 {
 	x_obj_t *p_body = x_obj(p_args[0]);
+	x_obj_t *p_caller = x_eval_field_env(p_base);
+	x_obj_t *p_saved = x_eval_field_save_stack(p_base);
 	x_obj_t *p_result = NULL;
 	x_obj_t **p_cell = x_heap_root_slot(p_base);
 	x_spair_t root = x_obj_set((x_obj_t *)x_type_pair_obj, X_OBJ_FLAG_NONE,
 		{ NULL }, { NULL });
+
+	x_eval_field_env(p_base) = x_obj(p_args[1]);
 
 	/* Root the advancing body so GC doesn't free remaining exprs (one
 	 * cell for the walk; popped on every exit path). */
@@ -591,30 +591,28 @@ x_obj_t *x_eval_body_tco(x_obj_t *p_base, x_obj_t *p_args)
 		if (x_obj_isnil(p_base, x_restobj(p_body))) {
 			x_firstobj(x_eval_field_tco_expr(p_base)) = x_firstobj(p_body);
 
+			/* Pop save-stack */
+			x_eval_field_save_stack(p_base) = p_saved;
+
 			if (x_obj_isnil(p_base,
 				x_firstobj(x_eval_field_tco_expr(p_base)))) {
-				/* Nil tail: restore from save-stack top and pop. */
-				x_tco_restore(p_base,
-					x_firstobj(x_eval_field_save_stack(p_base)));
-				x_eval_field_save_stack(p_base)
-					= x_restobj(x_eval_field_save_stack(p_base));
-				x_heap_root_pop(p_cell);
-				return NULL;
-			}
-
-			if (x_obj_isnil(p_base,
+				/* Nil tail: no trampoline iteration follows. */
+				x_tco_restore(p_base, p_caller);
+			} else if (x_obj_isnil(p_base,
 				x_firstobj(x_eval_field_tco_env(p_base)))) {
 				/* Hand the trampoline the environment to restore. */
-				x_firstobj(x_eval_field_tco_env(p_base))
-					= x_firstobj(x_eval_field_save_stack(p_base));
+				x_firstobj(x_eval_field_tco_env(p_base)) = p_caller;
 			}
-
-			/* Pop save-stack */
-			x_eval_field_save_stack(p_base)
-				= x_restobj(x_eval_field_save_stack(p_base));
 
 			x_heap_root_pop(p_cell);
 			return NULL;
+		}
+
+		/* A form before the tail: the caller's environment rides the
+		 * save-stack while it runs. */
+		if (x_eval_field_save_stack(p_base) == p_saved) {
+			x_eval_field_save_stack(p_base) = x_mkspair(p_base,
+				X_OBJ_FLAG_NONE, p_caller, p_saved);
 		}
 
 		x_firstobj((x_obj_t *)root) = p_body;
@@ -624,10 +622,8 @@ x_obj_t *x_eval_body_tco(x_obj_t *p_base, x_obj_t *p_args)
 		p_body = x_restobj(p_body);
 	}
 
-	/* Empty body: restore from save-stack top and pop. */
-	x_tco_restore(p_base, x_firstobj(x_eval_field_save_stack(p_base)));
-	x_eval_field_save_stack(p_base)
-		= x_restobj(x_eval_field_save_stack(p_base));
+	/* Empty body: the caller's environment is current again. */
+	x_tco_restore(p_base, p_caller);
 
 	x_heap_root_pop(p_cell);
 

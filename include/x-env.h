@@ -57,7 +57,8 @@ x_obj_t *x_env_bind(x_obj_t *p_base, x_obj_t *p_args);
 
 /** Make a child of an environment with parameters bound to values: the
  *  environment a procedure body or an operative body runs in.  Argument
- *  vector: (parent, params, values). */
+ *  vector: (parent, params, values, callee): a callee is the first value
+ *  and makes the others expressions, evaluated as they are bound. */
 x_obj_t *x_env_extend(x_obj_t *p_base, x_obj_t *p_args);
 
 #endif /* X_ENV_H */

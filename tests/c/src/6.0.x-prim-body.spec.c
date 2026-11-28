@@ -148,27 +148,24 @@ static char *test_body_eval_tco(void)
 {
 	x_obj_t *p_base, *p_body, *p_saved_env, *p_result;
 
-	/* nil body pops save-stack, restores env, returns NULL.
-	 * A save-stack entry is the environment to make current again. */
+	/* nil body restores env, returns NULL.
+	 * The environment current on entry is the caller's. */
 	p_base = x_eval_make(NULL, NULL);
 	p_saved_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 99), NULL);
-	x_eval_field_save_stack(p_base) = x_mkspair(p_base, X_OBJ_FLAG_NONE,
-		p_saved_env, x_eval_field_save_stack(p_base));
-	x_eval_field_env(p_base) = NULL;
-	p_result = x_eval_body_tco(p_base, x_argrun({ .p = NULL }));
+	x_eval_field_env(p_base) = p_saved_env;
+	p_result = x_eval_body_tco(p_base, x_argrun({ .p = NULL }, { .p = NULL }));
 	_it_should("restore env for nil body",
 		x_eval_field_env(p_base) == p_saved_env);
 	_it_should("return NULL for nil body (tco)", p_result == NULL);
 	test_cleanup(p_base);
 
-	/* single form sets tco_expr and tco_env, pops save-stack */
+	/* single form sets tco_expr and tco_env */
 	p_base = x_eval_make(NULL, NULL);
 	p_saved_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 88), NULL);
-	x_eval_field_save_stack(p_base) = x_mkspair(p_base, X_OBJ_FLAG_NONE,
-		p_saved_env, x_eval_field_save_stack(p_base));
+	x_eval_field_env(p_base) = p_saved_env;
 	p_body = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 42), NULL);
 	x_firstobj(x_eval_field_tco_env(p_base)) = NULL;
-	p_result = x_eval_body_tco(p_base, x_argrun({ .p = p_body }));
+	p_result = x_eval_body_tco(p_base, x_argrun({ .p = p_body }, { .p = NULL }));
 	_it_should("set tco_expr for single form",
 		x_firstobj(x_eval_field_tco_expr(p_base)) != NULL
 		&& x_atomint(x_firstobj(x_eval_field_tco_expr(p_base))) == 42);
@@ -179,13 +176,12 @@ static char *test_body_eval_tco(void)
 	x_firstobj(x_eval_field_tco_env(p_base)) = NULL;
 	test_cleanup(p_base);
 
-	/* nil last form: pops save-stack, restores env, no TCO */
+	/* nil last form: restores env, no TCO */
 	p_base = x_eval_make(NULL, NULL);
 	p_saved_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 77), NULL);
-	x_eval_field_save_stack(p_base) = x_mkspair(p_base, X_OBJ_FLAG_NONE,
-		p_saved_env, x_eval_field_save_stack(p_base));
+	x_eval_field_env(p_base) = p_saved_env;
 	p_body = x_mkspair(p_base, X_OBJ_FLAG_NONE, NULL, NULL);
-	p_result = x_eval_body_tco(p_base, x_argrun({ .p = p_body }));
+	p_result = x_eval_body_tco(p_base, x_argrun({ .p = p_body }, { .p = NULL }));
 	_it_should("restore env for nil last form",
 		x_eval_field_env(p_base) == p_saved_env);
 	_it_should("return NULL for nil last form", p_result == NULL);
@@ -196,13 +192,12 @@ static char *test_body_eval_tco(void)
 	/* multi-form body: evals all but last, sets tco_expr for last */
 	p_base = x_eval_make(NULL, NULL);
 	p_saved_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 44), NULL);
-	x_eval_field_save_stack(p_base) = x_mkspair(p_base, X_OBJ_FLAG_NONE,
-		p_saved_env, x_eval_field_save_stack(p_base));
+	x_eval_field_env(p_base) = p_saved_env;
 	p_body = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 10),
 		x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 20),
 		x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 30), NULL)));
 	x_firstobj(x_eval_field_tco_env(p_base)) = NULL;
-	p_result = x_eval_body_tco(p_base, x_argrun({ .p = p_body }));
+	p_result = x_eval_body_tco(p_base, x_argrun({ .p = p_body }, { .p = NULL }));
 	_it_should("set tco_expr to last form in multi-form body (tco)",
 		x_firstobj(x_eval_field_tco_expr(p_base)) != NULL
 		&& x_atomint(x_firstobj(x_eval_field_tco_expr(p_base))) == 30);
@@ -218,11 +213,10 @@ static char *test_body_eval_tco(void)
 		x_obj_t *p_existing_tco_env = x_mkspair(p_base, X_OBJ_FLAG_NONE,
 			x_mksatom(p_base, X_OBJ_FLAG_NONE, 66), NULL);
 		p_saved_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 55), NULL);
-		x_eval_field_save_stack(p_base) = x_mkspair(p_base, X_OBJ_FLAG_NONE,
-			p_saved_env, x_eval_field_save_stack(p_base));
+		x_eval_field_env(p_base) = p_saved_env;
 		p_body = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 42), NULL);
 		x_firstobj(x_eval_field_tco_env(p_base)) = p_existing_tco_env;
-		p_result = x_eval_body_tco(p_base, x_argrun({ .p = p_body }));
+		p_result = x_eval_body_tco(p_base, x_argrun({ .p = p_body }, { .p = NULL }));
 		_it_should("not overwrite existing tco_env",
 			x_firstobj(x_eval_field_tco_env(p_base)) == p_existing_tco_env);
 		x_firstobj(x_eval_field_tco_expr(p_base)) = NULL;
@@ -348,7 +342,7 @@ static char *test_multiple_extend(void)
 	/* nil params: a fresh, empty child of env */
 	p_base = x_eval_make(NULL, NULL);
 	p_env = x_env_make(p_base, NULL);
-	p_result = x_env_extend(p_base, x_argrun({ .p = p_env }, { .p = NULL }, { .p = NULL }));
+	p_result = x_env_extend(p_base, x_argrun({ .p = p_env }, { .p = NULL }, { .p = NULL }, { .p = NULL }));
 	_it_should("nil params makes an empty child of env",
 		p_result != p_env
 		&& x_env_parent(p_result) == p_env
@@ -360,7 +354,7 @@ static char *test_multiple_extend(void)
 	p_env = NULL;
 	p_params = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 1), NULL);
 	p_vals = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 10), NULL);
-	p_result = x_env_extend(p_base, x_argrun({ .p = p_env }, { .p = p_params }, { .p = p_vals }));
+	p_result = x_env_extend(p_base, x_argrun({ .p = p_env }, { .p = p_params }, { .p = p_vals }, { .p = NULL }));
 	p_bindings = x_env_bindings(p_result);
 	_it_should("single binding: key is 1",
 		x_atomint(x_firstobj(x_firstobj(p_bindings))) == 1);
@@ -377,7 +371,7 @@ static char *test_multiple_extend(void)
 		x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 2), NULL));
 	p_vals = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 10),
 		x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 20), NULL));
-	p_result = x_env_extend(p_base, x_argrun({ .p = p_env }, { .p = p_params }, { .p = p_vals }));
+	p_result = x_env_extend(p_base, x_argrun({ .p = p_env }, { .p = p_params }, { .p = p_vals }, { .p = NULL }));
 	p_bindings = x_env_bindings(p_result);
 	_it_should("multi binding: first entry key is 2",
 		x_atomint(x_firstobj(x_firstobj(p_bindings))) == 2);
@@ -393,7 +387,7 @@ static char *test_multiple_extend(void)
 	p_params = x_mksymbol(p_base, (x_char_t *)"rest");
 	p_vals = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 1),
 		x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 2), NULL));
-	p_result = x_env_extend(p_base, x_argrun({ .p = p_env }, { .p = p_params }, { .p = p_vals }));
+	p_result = x_env_extend(p_base, x_argrun({ .p = p_env }, { .p = p_params }, { .p = p_vals }, { .p = NULL }));
 	p_bindings = x_env_bindings(p_result);
 	_it_should("variadic: val is entire list",
 		x_restobj(x_firstobj(p_bindings)) == p_vals);
