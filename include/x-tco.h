@@ -40,4 +40,9 @@ x_obj_t *x_tco_env_pop(x_obj_t *p_base);
  *  current at once. */
 void x_tco_defer(x_obj_t *p_base, x_obj_t *p_expr, x_obj_t *p_env);
 
+/** Enter a body in its environment: a body of one form is handed to the
+ *  trampoline with the save-stack left alone, any other has the caller's
+ *  environment pushed and goes through the eval-body-tco slot. */
+x_obj_t *x_tco_enter(x_obj_t *p_base, x_obj_t *p_body, x_obj_t *p_env);
+
 #endif /* X_TCO_H */

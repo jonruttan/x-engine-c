@@ -13,6 +13,16 @@ alongside the library changes they landed with.
 
 ## Unreleased
 
+**A body of one form makes no save-stack entry** ([#141]). `x_tco_enter`
+enters a body in its environment: a body of one form is handed to the
+trampoline with the caller's environment, and any other has it pushed
+onto the save-stack and goes through the eval-body-tco slot as before.
+The closure call and `apply` are written with it, so a call of a
+one-form body makes one object fewer. A routine in the eval-body-tco
+slot is no longer called for a body of one form.
+
+[#141]: https://github.com/jonruttan/x-engine-c/pull/141
+
 **The tail hand-off is two routines** ([#140]). `x_tco_env_pop` pops the
 save-stack and returns the environment its top held; `x_tco_defer` hands
 a body's tail to the trampoline. `x_eval_body_tco` and `eval` with an

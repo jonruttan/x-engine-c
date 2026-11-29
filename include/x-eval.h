@@ -220,6 +220,12 @@ x_obj_t *x_eval_list(x_obj_t *p_base, x_obj_t *p_args);
 /** Raise unless a spine position is a cell first/rest may navigate (#69, #487). */
 void x_eval_spine_guard(x_obj_t *p_base, x_obj_t *p_obj);
 
+#if defined(X_COV) || defined(X_PROFILE)
+/** Record that evaluation reached @p p_obj: X_COV marks it, X_PROFILE adds
+ *  one to its eval count. */
+void x_eval_reached(x_obj_t *p_obj);
+#endif /* X_COV || X_PROFILE */
+
 /** Read the argument at a peeked spine position, guarding a dotted tail (#487). */
 x_obj_t *x_eval_spine_first(x_obj_t *p_base, x_obj_t *p_pos);
 

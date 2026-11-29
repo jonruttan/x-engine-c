@@ -165,7 +165,7 @@ x_obj_t *x_type_procedure_make(x_obj_t *p_base, x_obj_t *p_args)
  *
  * For wrapped combiners (applicatives), dispatches to the underlying
  * combiner with evaluated arguments.  For plain closures, extends the
- * environment, pushes a save-stack frame, and enters the body via TCO.
+ * environment and enters the body via TCO.
  *
  * @details
  * Two dispatch paths based on X_OBJ_FLAG_WRAP:
@@ -175,11 +175,11 @@ x_obj_t *x_type_procedure_make(x_obj_t *p_base, x_obj_t *p_args)
  * evaluated, then the underlying combiner is called via x_obj_prim_call.
  * This is how @c (wrap op) creates an applicative from an operative.
  *
- * **Plain closure** (no WRAP flag): Pushes the caller's environment onto
- * the save-stack, makes a child of the closure's environment with the
- * parameters bound current, and enters the body via x_eval_body_tco for
- * tail-call optimization -- the trampoline loop in x_eval makes the saved
- * environment current again when the TCO chain completes.
+ * **Plain closure** (no WRAP flag): Makes a child of the closure's
+ * environment with the parameters bound and enters the body in it
+ * (x_tco_enter) for tail-call optimization -- the trampoline loop in
+ * x_eval makes the caller's environment current again when the TCO
+ * chain completes.
  *
  * @param p_base  x_obj_t* -- Base (execution context)
  * @param p_args  x_obj_t* -- (procedure . unevaluated-args)
@@ -193,6 +193,7 @@ x_obj_t *x_type_procedure_call(x_obj_t *p_base, x_obj_t *p_args)
 		*p_evaled_args;
 	x_obj_t *p_combiner;
 	x_obj_t *p_call_args;
+	x_obj_t *p_env;
 	/* Self-passing stack pair; filled at use (needs p_evaled_args). */
 	x_spair_t sp;
 
@@ -207,10 +208,6 @@ x_obj_t *x_type_procedure_call(x_obj_t *p_base, x_obj_t *p_args)
 		return x_eval_call_or(p_base, X_SLOT_OBJ_PRIM_CALL, x_obj_prim_call, x_argrun({ .p = p_call_args }));
 	}
 
-	/* Push the caller's environment onto the save-stack; the trampoline
-	 * makes it current again after the body's tail. */
-	x_tco_env_save(p_base);
-
 	/* Self-passing via stack pair (zero allocation).  Safe across the
 	 * TCO deferral below because x_env_extend materializes this head
 	 * on the heap if a bare-variadic param binds the spine itself. */
@@ -221,9 +218,9 @@ x_obj_t *x_type_procedure_call(x_obj_t *p_base, x_obj_t *p_args)
 	p_evaled_args = (x_obj_t *)&sp;
 
 	/* The body runs in a child of the closure's environment. */
-	x_eval_field_env(p_base) = x_eval_call_or(p_base, X_SLOT_ENV_EXTEND, x_env_extend, x_argrun({ .p = x_procenv(p_proc) }, { .p = x_procparams(p_proc) }, { .p = p_evaled_args }));
+	p_env = x_eval_call_or(p_base, X_SLOT_ENV_EXTEND, x_env_extend, x_argrun({ .p = x_procenv(p_proc) }, { .p = x_procparams(p_proc) }, { .p = p_evaled_args }));
 
-	return x_eval_call_or(p_base, X_SLOT_EVAL_BODY_TCO, x_eval_body_tco, x_argrun({ .p = x_procbody(p_proc) }));
+	return x_tco_enter(p_base, x_procbody(p_proc), p_env);
 }
 
 /**

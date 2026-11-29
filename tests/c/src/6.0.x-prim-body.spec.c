@@ -595,11 +595,93 @@ static char *test_tco_defer(void)
 	return NULL;
 }
 
+/*
+ * ## x_tco_enter
+ */
+static char *test_tco_enter(void)
+{
+	x_obj_t *p_base, *p_caller, *p_env, *p_body, *p_saved, *p_result;
+
+	/* a body of one form is deferred and the save-stack left alone */
+	p_base = x_eval_make(NULL, NULL);
+	p_caller = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 1), NULL);
+	p_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 2), NULL);
+	p_body = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 42), NULL);
+	p_saved = x_eval_field_save_stack(p_base);
+	x_eval_field_env(p_base) = p_caller;
+	x_firstobj(x_eval_field_tco_env(p_base)) = NULL;
+	p_result = x_tco_enter(p_base, p_body, p_env);
+	_it_should("return NULL for a body of one form", p_result == NULL);
+	_it_should("store the one form in tco-expr",
+		x_firstobj(x_eval_field_tco_expr(p_base)) == x_firstobj(p_body));
+	_it_should("store the caller's environment in tco-env",
+		x_firstobj(x_eval_field_tco_env(p_base)) == p_caller);
+	_it_should("make the body's environment current",
+		x_eval_field_env(p_base) == p_env);
+	_it_should("leave the save-stack alone for a body of one form",
+		x_eval_field_save_stack(p_base) == p_saved);
+	x_firstobj(x_eval_field_tco_expr(p_base)) = NULL;
+	x_firstobj(x_eval_field_tco_env(p_base)) = NULL;
+	test_cleanup(p_base);
+
+	/* a body of one nil form makes the caller's environment current */
+	p_base = x_eval_make(NULL, NULL);
+	p_caller = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 1), NULL);
+	p_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 2), NULL);
+	p_body = x_mkspair(p_base, X_OBJ_FLAG_NONE, NULL, NULL);
+	x_eval_field_env(p_base) = p_caller;
+	p_result = x_tco_enter(p_base, p_body, p_env);
+	_it_should("make the caller's environment current for one nil form",
+		x_eval_field_env(p_base) == p_caller);
+	_it_should("leave tco-expr nil for one nil form",
+		x_obj_isnil(p_base, x_firstobj(x_eval_field_tco_expr(p_base))));
+	test_cleanup(p_base);
+
+	/* a longer body runs its leading forms and defers its last */
+	p_base = x_eval_make(NULL, NULL);
+	p_caller = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 1), NULL);
+	p_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 2), NULL);
+	p_body = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 10),
+		x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 20), NULL));
+	p_saved = x_eval_field_save_stack(p_base);
+	x_eval_field_env(p_base) = p_caller;
+	x_firstobj(x_eval_field_tco_env(p_base)) = NULL;
+	p_result = x_tco_enter(p_base, p_body, p_env);
+	_it_should("store the last form of a longer body in tco-expr",
+		x_firstobj(x_eval_field_tco_expr(p_base)) != NULL
+		&& x_atomint(x_firstobj(x_eval_field_tco_expr(p_base))) == 20);
+	_it_should("store the caller's environment in tco-env for a longer body",
+		x_firstobj(x_eval_field_tco_env(p_base)) == p_caller);
+	_it_should("make the body's environment current for a longer body",
+		x_eval_field_env(p_base) == p_env);
+	_it_should("leave the save-stack as it was once the tail is reached",
+		x_eval_field_save_stack(p_base) == p_saved);
+	x_firstobj(x_eval_field_tco_expr(p_base)) = NULL;
+	x_firstobj(x_eval_field_tco_env(p_base)) = NULL;
+	test_cleanup(p_base);
+
+	/* an empty body makes the caller's environment current */
+	p_base = x_eval_make(NULL, NULL);
+	p_caller = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 1), NULL);
+	p_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 2), NULL);
+	p_saved = x_eval_field_save_stack(p_base);
+	x_eval_field_env(p_base) = p_caller;
+	p_result = x_tco_enter(p_base, NULL, p_env);
+	_it_should("make the caller's environment current for an empty body",
+		x_eval_field_env(p_base) == p_caller);
+	_it_should("leave the save-stack as it was for an empty body",
+		x_eval_field_save_stack(p_base) == p_saved);
+	test_cleanup(p_base);
+
+	return NULL;
+}
+
 static char *run_tests() {
 	_run_test(test_body_eval);
 	_run_test(test_body_eval_tco);
 	_run_test(test_tco_env_pop);
 	_run_test(test_tco_defer);
+	_run_test(test_tco_enter);
 	_run_test(test_tco_trampoline);
 	_run_test(test_eval_arg);
 	_run_test(test_evlis);
