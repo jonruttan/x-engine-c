@@ -589,29 +589,7 @@ x_obj_t *x_eval_body_tco(x_obj_t *p_base, x_obj_t *p_args)
 		x_eval_reached(p_body);
 #endif
 		if (x_obj_isnil(p_base, x_restobj(p_body))) {
-			x_firstobj(x_eval_field_tco_expr(p_base)) = x_firstobj(p_body);
-
-			if (x_obj_isnil(p_base,
-				x_firstobj(x_eval_field_tco_expr(p_base)))) {
-				/* Nil tail: restore from save-stack top and pop. */
-				x_tco_restore(p_base,
-					x_firstobj(x_eval_field_save_stack(p_base)));
-				x_eval_field_save_stack(p_base)
-					= x_restobj(x_eval_field_save_stack(p_base));
-				x_heap_root_pop(p_cell);
-				return NULL;
-			}
-
-			if (x_obj_isnil(p_base,
-				x_firstobj(x_eval_field_tco_env(p_base)))) {
-				/* Hand the trampoline the environment to restore. */
-				x_firstobj(x_eval_field_tco_env(p_base))
-					= x_firstobj(x_eval_field_save_stack(p_base));
-			}
-
-			/* Pop save-stack */
-			x_eval_field_save_stack(p_base)
-				= x_restobj(x_eval_field_save_stack(p_base));
+			x_tco_defer(p_base, x_firstobj(p_body), x_tco_env_pop(p_base));
 
 			x_heap_root_pop(p_cell);
 			return NULL;
@@ -625,9 +603,7 @@ x_obj_t *x_eval_body_tco(x_obj_t *p_base, x_obj_t *p_args)
 	}
 
 	/* Empty body: restore from save-stack top and pop. */
-	x_tco_restore(p_base, x_firstobj(x_eval_field_save_stack(p_base)));
-	x_eval_field_save_stack(p_base)
-		= x_restobj(x_eval_field_save_stack(p_base));
+	x_tco_restore(p_base, x_tco_env_pop(p_base));
 
 	x_heap_root_pop(p_cell);
 

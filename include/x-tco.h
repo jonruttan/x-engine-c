@@ -31,4 +31,13 @@ x_obj_t *x_tco_env_save(x_obj_t *p_base);
  *  separately. */
 void x_tco_restore(x_obj_t *p_base, x_obj_t *p_env);
 
+/** Pop the save-stack and return the environment its top held.  Does NOT
+ *  make it current. */
+x_obj_t *x_tco_env_pop(x_obj_t *p_base);
+
+/** Hand a body's tail to the trampoline: @p p_expr to tco-expr, and
+ *  @p p_env to tco-env unless one is set; a nil tail makes @p p_env
+ *  current at once. */
+void x_tco_defer(x_obj_t *p_base, x_obj_t *p_expr, x_obj_t *p_env);
+
 #endif /* X_TCO_H */
