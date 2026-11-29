@@ -51,7 +51,7 @@
  *
  * @param p_obj  x_obj_t* -- The object reached (never nil)
  */
-static void x_eval_reached(x_obj_t *p_obj)
+void x_eval_reached(x_obj_t *p_obj)
 {
 #ifdef X_COV
 	x_obj_flags(p_obj) |= X_OBJ_FLAG_COV;

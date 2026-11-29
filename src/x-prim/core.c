@@ -120,18 +120,13 @@ static x_obj_t *x_prim_apply(x_obj_t *p_base, x_obj_t *p_args)
 
 	/* Procedure: bind params, eval body with TCO for eval trampoline. */
 	if (x_obj_type_isprocedure(p_base, p_fn)) {
-		/* Push the caller's environment onto the save-stack -- the same
-		 * save the procedure call path makes; the trampoline makes it
-		 * current again after the body's tail. */
-		x_tco_env_save(p_base);
-
 		p_vals = x_mkspair(p_base, X_OBJ_FLAG_NONE, p_fn, p_vals);
-		x_eval_field_env(p_base) = x_eval_call_or(p_base, X_SLOT_ENV_EXTEND, x_env_extend, x_argrun({ .p = x_procenv(p_fn) }, { .p = x_procparams(p_fn) }, { .p = p_vals }));
+		p_result = x_eval_call_or(p_base, X_SLOT_ENV_EXTEND, x_env_extend, x_argrun({ .p = x_procenv(p_fn) }, { .p = x_procparams(p_fn) }, { .p = p_vals }));
 
 		/* Unroot */
 		x_heap_root_pop(p_cell);
 
-		return x_eval_call_or(p_base, X_SLOT_EVAL_BODY_TCO, x_eval_body_tco, x_argrun({ .p = x_procbody(p_fn) }));
+		return x_tco_enter(p_base, x_procbody(p_fn), p_result);
 	}
 
 	/* Operative / C primitive: delegate to type dispatch. */
