@@ -181,9 +181,7 @@ static x_obj_t *x_prim_eval(x_obj_t *p_base, x_obj_t *p_args)
 		x_eval_field_env(p_base) = p_env;
 		p_result = x_eval_call_or(p_base, X_SLOT_EVAL, x_eval, x_argrun({ .p = p_expr }));
 
-		x_tco_restore(p_base, x_firstobj(x_eval_field_save_stack(p_base)));
-		x_eval_field_save_stack(p_base)
-			= x_restobj(x_eval_field_save_stack(p_base));
+		x_tco_restore(p_base, x_tco_env_pop(p_base));
 
 		return p_result;
 	}

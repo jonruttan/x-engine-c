@@ -13,6 +13,14 @@ alongside the library changes they landed with.
 
 ## Unreleased
 
+**The tail hand-off is two routines** ([#140]). `x_tco_env_pop` pops the
+save-stack and returns the environment its top held; `x_tco_defer` hands
+a body's tail to the trampoline. `x_eval_body_tco` and `eval` with an
+environment are written with them. Nothing an x-lang program can observe
+changes.
+
+[#140]: https://github.com/jonruttan/x-engine-c/pull/140
+
 **`x-version` reads "0.2.0".** `ext/x-expr` moves to its 0.2.0 release,
 which carries the version bump, the changelog, a plain MIT-0 licence text
 and corrected examples. Nothing the engine compiles changes except the

@@ -518,9 +518,88 @@ static char *test_prim_call_procedure(void)
 	return NULL;
 }
 
+/*
+ * ## x_tco_env_pop
+ */
+static char *test_tco_env_pop(void)
+{
+	x_obj_t *p_base, *p_env, *p_below;
+
+	p_base = x_eval_make(NULL, NULL);
+	p_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 1), NULL);
+	p_below = x_eval_field_save_stack(p_base);
+	x_eval_field_save_stack(p_base) = x_mkspair(p_base, X_OBJ_FLAG_NONE,
+		p_env, p_below);
+	x_eval_field_env(p_base) = NULL;
+	_it_should("return the environment the top held",
+		x_tco_env_pop(p_base) == p_env);
+	_it_should("leave the save-stack as it was below the top",
+		x_eval_field_save_stack(p_base) == p_below);
+	_it_should("not make the environment current",
+		x_eval_field_env(p_base) == NULL);
+	test_cleanup(p_base);
+
+	return NULL;
+}
+
+/*
+ * ## x_tco_defer
+ */
+static char *test_tco_defer(void)
+{
+	x_obj_t *p_base, *p_env, *p_kept, *p_expr;
+
+	/* a tail goes to tco-expr and the environment to tco-env */
+	p_base = x_eval_make(NULL, NULL);
+	p_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 1), NULL);
+	p_expr = x_mksatom(p_base, X_OBJ_FLAG_NONE, 42);
+	x_eval_field_env(p_base) = NULL;
+	x_firstobj(x_eval_field_tco_env(p_base)) = NULL;
+	x_tco_defer(p_base, p_expr, p_env);
+	_it_should("store the tail in tco-expr",
+		x_firstobj(x_eval_field_tco_expr(p_base)) == p_expr);
+	_it_should("store the environment in tco-env",
+		x_firstobj(x_eval_field_tco_env(p_base)) == p_env);
+	_it_should("not make the environment current for a tail",
+		x_eval_field_env(p_base) == NULL);
+	x_firstobj(x_eval_field_tco_expr(p_base)) = NULL;
+	x_firstobj(x_eval_field_tco_env(p_base)) = NULL;
+	test_cleanup(p_base);
+
+	/* a tco-env already set is kept */
+	p_base = x_eval_make(NULL, NULL);
+	p_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 1), NULL);
+	p_kept = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 2), NULL);
+	x_firstobj(x_eval_field_tco_env(p_base)) = p_kept;
+	x_tco_defer(p_base, x_mksatom(p_base, X_OBJ_FLAG_NONE, 42), p_env);
+	_it_should("keep a tco-env already set",
+		x_firstobj(x_eval_field_tco_env(p_base)) == p_kept);
+	x_firstobj(x_eval_field_tco_expr(p_base)) = NULL;
+	x_firstobj(x_eval_field_tco_env(p_base)) = NULL;
+	test_cleanup(p_base);
+
+	/* a nil tail makes the environment current and leaves tco-env alone */
+	p_base = x_eval_make(NULL, NULL);
+	p_env = x_mkspair(p_base, X_OBJ_FLAG_NONE, x_mksatom(p_base, X_OBJ_FLAG_NONE, 1), NULL);
+	x_eval_field_env(p_base) = NULL;
+	x_firstobj(x_eval_field_tco_env(p_base)) = NULL;
+	x_tco_defer(p_base, NULL, p_env);
+	_it_should("make the environment current for a nil tail",
+		x_eval_field_env(p_base) == p_env);
+	_it_should("leave tco-expr nil for a nil tail",
+		x_obj_isnil(p_base, x_firstobj(x_eval_field_tco_expr(p_base))));
+	_it_should("leave tco-env nil for a nil tail",
+		x_obj_isnil(p_base, x_firstobj(x_eval_field_tco_env(p_base))));
+	test_cleanup(p_base);
+
+	return NULL;
+}
+
 static char *run_tests() {
 	_run_test(test_body_eval);
 	_run_test(test_body_eval_tco);
+	_run_test(test_tco_env_pop);
+	_run_test(test_tco_defer);
 	_run_test(test_tco_trampoline);
 	_run_test(test_eval_arg);
 	_run_test(test_evlis);
