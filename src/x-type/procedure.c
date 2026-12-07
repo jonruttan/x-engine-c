@@ -194,31 +194,23 @@ x_obj_t *x_type_procedure_call(x_obj_t *p_base, x_obj_t *p_args)
 	x_obj_t *p_combiner;
 	x_obj_t *p_call_args;
 	x_obj_t *p_env;
-	/* Self-passing stack pair; filled at use (needs p_evaled_args). */
-	x_spair_t sp;
+	/* Self-passing stack pair, the head of the argument values. */
+	x_spair_t sp = x_obj_set(NULL, X_OBJ_FLAG_NONE, { p_proc }, { NULL });
 
-	/* Eval each argument in the current env. */
-	p_evaled_args = x_eval_call_or(p_base, X_SLOT_EVAL_LIST, x_eval_list, x_argrun({ .p = p_unevaluated_args }));
-
-	/* Wrapped combiner: dispatch to underlying combiner with eval'd args. */
+	/* Wrapped combiner: dispatch to underlying combiner with eval'd args,
+	 * a heap list, since the combiner may keep it. */
 	if (x_obj_flags(p_proc) & X_OBJ_FLAG_WRAP) {
+		p_evaled_args = x_eval_call_or(p_base, X_SLOT_EVAL_LIST, x_eval_list, x_argrun({ .p = p_unevaluated_args }));
 		p_combiner = x_procenv(p_proc);
 		p_call_args = x_mkspair(p_base, X_OBJ_FLAG_NONE, p_combiner, p_evaled_args);
 
 		return x_eval_call_or(p_base, X_SLOT_OBJ_PRIM_CALL, x_obj_prim_call, x_argrun({ .p = p_call_args }));
 	}
 
-	/* Self-passing via stack pair (zero allocation).  Safe across the
-	 * TCO deferral below because x_env_extend materializes this head
-	 * on the heap if a bare-variadic param binds the spine itself. */
-	sp[X_OBJ_META_TYPE].p = NULL;
-	sp[X_OBJ_META_FLAGS].i = X_OBJ_FLAG_NONE;
-	x_firstobj((x_obj_t *)sp) = p_proc;
-	x_restobj((x_obj_t *)sp) = p_evaled_args;
-	p_evaled_args = (x_obj_t *)&sp;
-
-	/* The body runs in a child of the closure's environment. */
-	p_env = x_eval_call_or(p_base, X_SLOT_ENV_EXTEND, x_env_extend, x_argrun({ .p = x_procenv(p_proc) }, { .p = x_procparams(p_proc) }, { .p = p_evaled_args }));
+	/* The body runs in a child of the closure's environment, made while
+	 * the argument values are still on the stack; x_env_extend moves them
+	 * to the heap if a bare-variadic param binds the spine itself. */
+	p_env = x_eval_call_or(p_base, X_SLOT_EVAL_ARGS, x_eval_args, x_argrun({ .p = p_unevaluated_args }, { .p = (x_obj_t *)sp }, { .i = X_SLOT_ENV_EXTEND }, { .p = x_argrun({ .p = x_procenv(p_proc) }, { .p = x_procparams(p_proc) }, { .p = (x_obj_t *)sp }) }));
 
 	return x_tco_enter(p_base, x_procbody(p_proc), p_env);
 }

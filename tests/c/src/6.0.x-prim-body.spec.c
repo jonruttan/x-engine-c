@@ -339,6 +339,74 @@ static char *test_evlis(void)
 }
 
 /*
+ * ## x_eval_args
+ */
+static char *test_eval_args(void)
+{
+	x_obj_t *p_base, *p_args, *p_answer, *p_result;
+	x_spair_t tail = x_obj_set(NULL, X_OBJ_FLAG_NONE, { NULL }, { NULL });
+
+	/* an empty list calls the slot at once */
+	p_base = x_eval_make(NULL, NULL);
+	p_answer = x_mksatom(p_base, X_OBJ_FLAG_NONE, 42);
+	p_result = x_eval_args(p_base, x_argrun({ .p = NULL }, { .p = (x_obj_t *)tail }, { .i = X_SLOT_EVAL }, { .p = x_argrun({ .p = p_answer }) }));
+	_it_should("answer what the slot answers", p_result == p_answer);
+	_it_should("leave the tail's rest nil for an empty list",
+		x_obj_isnil(p_base, x_restobj((x_obj_t *)tail)));
+	test_cleanup(p_base);
+
+	/* the values are linked after the tail while the slot runs */
+	p_base = x_eval_make(NULL, NULL);
+	p_args = x_mklist(p_base, x_mksatom(p_base, X_OBJ_FLAG_NONE, 1),
+		x_mklist(p_base, x_mksatom(p_base, X_OBJ_FLAG_NONE, 2), NULL));
+	p_result = x_eval_args(p_base, x_argrun({ .p = p_args }, { .p = (x_obj_t *)tail }, { .i = X_SLOT_EVAL_UNSTACK }, { .p = x_argrun({ .p = (x_obj_t *)tail }) }));
+	_it_should("link the first value after the tail",
+		p_result == x_restobj((x_obj_t *)tail)
+		&& x_atomint(x_firstobj(p_result)) == 1);
+	_it_should("link the second value after the first",
+		x_atomint(x_firstobj(x_restobj(p_result))) == 2
+		&& x_obj_isnil(p_base, x_restobj(x_restobj(p_result))));
+	test_cleanup(p_base);
+
+	return NULL;
+}
+
+/*
+ * ## x_eval_unstack
+ */
+static char *test_eval_unstack(void)
+{
+	x_obj_t *p_base, *p_heap, *p_result;
+	x_spair_t pairs[3] = {
+		x_obj_set(NULL, X_OBJ_FLAG_NONE, { NULL }, { (x_obj_t *)(pairs + 1) }),
+		x_obj_set(NULL, X_OBJ_FLAG_NONE, { NULL }, { (x_obj_t *)(pairs + 2) }),
+		x_obj_set(NULL, X_OBJ_FLAG_NONE, { NULL }, { NULL })
+	};
+
+	p_base = x_eval_make(NULL, NULL);
+	p_heap = x_mklist(p_base, x_mksatom(p_base, X_OBJ_FLAG_NONE, 3), NULL);
+	x_firstobj((x_obj_t *)(pairs + 1)) = x_mksatom(p_base, X_OBJ_FLAG_NONE, 1);
+	x_firstobj((x_obj_t *)(pairs + 2)) = x_mksatom(p_base, X_OBJ_FLAG_NONE, 2);
+	x_restobj((x_obj_t *)(pairs + 2)) = p_heap;
+	p_result = x_eval_unstack(p_base, x_argrun({ .p = (x_obj_t *)pairs }));
+	_it_should("answer the rest of the cell",
+		p_result == x_restobj((x_obj_t *)pairs));
+	_it_should("move each stack pair to the heap",
+		x_obj_type(p_result) != NULL
+		&& x_obj_type(x_restobj(p_result)) != NULL
+		&& p_result != (x_obj_t *)(pairs + 1)
+		&& x_restobj(p_result) != (x_obj_t *)(pairs + 2));
+	_it_should("keep the values in order",
+		x_atomint(x_firstobj(p_result)) == 1
+		&& x_atomint(x_firstobj(x_restobj(p_result))) == 2);
+	_it_should("stop at the first pair with a type",
+		x_restobj(x_restobj(p_result)) == p_heap);
+	test_cleanup(p_base);
+
+	return NULL;
+}
+
+/*
  * ## x_env_extend
  */
 static char *test_multiple_extend(void)
@@ -685,6 +753,8 @@ static char *run_tests() {
 	_run_test(test_tco_trampoline);
 	_run_test(test_eval_arg);
 	_run_test(test_evlis);
+	_run_test(test_eval_args);
+	_run_test(test_eval_unstack);
 	_run_test(test_multiple_extend);
 	_run_test(test_bind);
 	_run_test(test_register);

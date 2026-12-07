@@ -175,7 +175,9 @@ static char *test_slots_positions(void)
 		&& 16 == X_SLOT_HEAP_MARK
 		&& 17 == X_SLOT_HEAP_SWEEP
 		&& 18 == X_SLOT_OBJ_ALLOC
-		&& 19 == X_SLOT_LEN
+		&& 19 == X_SLOT_EVAL_ARGS
+		&& 20 == X_SLOT_EVAL_UNSTACK
+		&& 21 == X_SLOT_LEN
 	);
 
 	return NULL;

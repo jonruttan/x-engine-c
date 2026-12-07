@@ -217,6 +217,12 @@ x_obj_t *x_eval(x_obj_t *p_base, x_obj_t *p_args);
 /** Evaluate an argument list, returning a list of results. */
 x_obj_t *x_eval_list(x_obj_t *p_base, x_obj_t *p_args);
 
+/** Evaluate an argument list into stack pairs and call a slot on them. */
+x_obj_t *x_eval_args(x_obj_t *p_base, x_obj_t *p_args);
+
+/** Move the stack pairs after a cell to the heap. */
+x_obj_t *x_eval_unstack(x_obj_t *p_base, x_obj_t *p_args);
+
 /** Raise unless a spine position is a cell first/rest may navigate (#69, #487). */
 void x_eval_spine_guard(x_obj_t *p_base, x_obj_t *p_obj);
 

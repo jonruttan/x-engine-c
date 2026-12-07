@@ -13,6 +13,19 @@ alongside the library changes they landed with.
 
 ## Unreleased
 
+**A closure call's argument values are pairs on the C stack** ([#142]).
+`x_eval_args` evaluates an argument list into pairs on the C stack, one
+a frame, and calls a slot named in its arguments while they are live;
+`x_eval_unstack` moves such pairs to the heap. `x_eval_list` is the
+walk with `x_eval_unstack` at its end, and a closure call is the walk
+with `x_env_extend` at its end, so a call makes one object fewer for
+each parameter. `x_env_extend`'s variadic case is written with
+`x_eval_unstack`. The two routines are slots 19 and 20. A routine in
+the eval-list slot is no longer called for a closure's arguments; a
+wrapped combiner's are still evaluated through it.
+
+[#142]: https://github.com/jonruttan/x-engine-c/pull/142
+
 **A body of one form makes no save-stack entry** ([#141]). `x_tco_enter`
 enters a body in its environment: a body of one form is handed to the
 trampoline with the caller's environment, and any other has it pushed

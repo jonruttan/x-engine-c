@@ -142,6 +142,13 @@ enum x_eval_slot_enum
 	 *  Types: (object, integer, integer). */
 	X_SLOT_OBJ_ALLOC,
 
+	/** x_eval_args(). Arguments: (args, tail, then, then-args).
+	 *  Types: (object, object, integer, object). */
+	X_SLOT_EVAL_ARGS,
+
+	/** x_eval_unstack(). Arguments: (cell). Types: (object). */
+	X_SLOT_EVAL_UNSTACK,
+
 	/** The length of the slot vector. */
 	X_SLOT_LEN
 };

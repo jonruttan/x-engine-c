@@ -68,6 +68,8 @@ x_obj_t *x_token_delimit(x_obj_t *p_base, x_obj_t *p_args) { return NULL; }
 /* The slot table in x-eval.c names the evaluator's other routines, so they
  * must link. No test here reaches them. */
 x_obj_t *x_eval_list(x_obj_t *p_base, x_obj_t *p_args) { return NULL; }
+x_obj_t *x_eval_args(x_obj_t *p_base, x_obj_t *p_args) { return NULL; }
+x_obj_t *x_eval_unstack(x_obj_t *p_base, x_obj_t *p_args) { return NULL; }
 
 x_obj_t *x_eval_body(x_obj_t *p_base, x_obj_t *p_args) { return NULL; }
 

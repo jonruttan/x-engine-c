@@ -42,4 +42,6 @@
   (16 heap-mark () ())
   (17 heap-sweep () ())
   (18 obj-alloc (type flags units) (object integer integer))
+  (19 eval-args (args tail then then-args) (object object integer object))
+  (20 eval-unstack (cell) (object))
 )))

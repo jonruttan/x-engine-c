@@ -422,63 +422,118 @@ x_obj_t *x_eval_spine_first(x_obj_t *p_base, x_obj_t *p_pos)
 }
 
 /**
+ * Evaluate each element of a list into pairs on the C stack, then call a
+ * slot while they are live.
+ *
+ * One frame per element: the element is evaluated through the eval slot,
+ * its value goes in a stack pair of the frame, and the pair is linked as
+ * the rest of @p tail; the rest of the list is evaluated through this
+ * routine's own slot with that pair as the tail.  Past the last element
+ * slot @p then is called with @p then-args, and its answer is returned
+ * through every frame.
+ *
+ * @param p_base  x_obj_t* -- Base (execution context)
+ * @param p_args  x_obj_t* -- Argument run: (args, tail, then, then-args),
+ *                            the list of unevaluated expressions, the pair
+ *                            the first value is linked after, the slot to
+ *                            call, and its argument run
+ * @return x_obj_t* -- What slot @p then answers
+ *
+ * @details **The pairs last only as long as the walk.**  A value pair is
+ *          a local of its frame, so whatever reads the list runs inside
+ *          slot @p then, never after this routine returns.  The pairs
+ *          have no type: x_eval_unstack and x_env_extend's variadic case
+ *          tell them from heap pairs by it.
+ *
+ * @details **GC rooting protocol.**  Each frame registers a root cell
+ *          holding the remaining expressions and, once evaluated, the
+ *          frame's value; it stays registered until @p then returns.  The
+ *          value pairs are not followed by the mark, so the root cell is
+ *          what keeps each value.
+ *
+ * @see x_eval_list    -- the same walk, answering a heap list
+ * @see x_eval_unstack -- moves the walk's pairs to the heap
+ */
+x_obj_t *x_eval_args(x_obj_t *p_base, x_obj_t *p_args)
+{
+	x_obj_t *p_exprs = x_obj(p_args[0]),
+		*p_tail = x_obj(p_args[1]),
+		*p_then_args = x_obj(p_args[3]);
+	x_int_t then = x_int(p_args[2]);
+	x_obj_t *p_result;
+	x_obj_t **p_cell = x_heap_root_slot(p_base);
+	x_spair_t root = x_obj_set((x_obj_t *)x_type_pair_obj, X_OBJ_FLAG_NONE,
+		{ NULL }, { NULL });
+	x_spair_t pair = x_obj_set(NULL, X_OBJ_FLAG_NONE, { NULL }, { NULL });
+
+	if (x_obj_isnil(p_base, p_exprs)) {
+		return x_eval_call(p_base, then, p_then_args);
+	}
+
+	x_eval_spine_guard(p_base, p_exprs);
+
+	x_firstobj((x_obj_t *)root) = p_exprs;
+	x_heap_root_push(p_cell, root);
+
+	x_restobj((x_obj_t *)root) = x_eval_call(p_base, X_SLOT_EVAL, x_argrun({ .p = x_firstobj(p_exprs) }));
+	x_firstobj((x_obj_t *)pair) = x_restobj((x_obj_t *)root);
+	x_restobj(p_tail) = (x_obj_t *)pair;
+
+	p_result = x_eval_call(p_base, X_SLOT_EVAL_ARGS, x_argrun({ .p = x_restobj(p_exprs) }, { .p = (x_obj_t *)pair }, { .i = then }, { .p = p_then_args }));
+
+	x_heap_root_pop(p_cell);
+
+	return p_result;
+}
+
+/**
+ * Move the stack pairs after a cell to the heap.
+ *
+ * Each pair with no type in the list that is the rest of @p cell is
+ * replaced by a heap list pair holding the same value, up to the first
+ * pair that has a type.
+ *
+ * @param p_base  x_obj_t* -- Base (execution context)
+ * @param p_args  x_obj_t* -- Argument run: (cell), the pair whose rest is
+ *                            the list
+ * @return x_obj_t* -- The rest of @p cell, on the heap
+ *
+ * @see x_eval_args -- makes the stack pairs
+ */
+x_obj_t *x_eval_unstack(x_obj_t *p_base, x_obj_t *p_args)
+{
+	x_obj_t *p_cell = x_obj(p_args[0]);
+	x_obj_t **pp_spine;
+
+	for (pp_spine = &x_restobj(p_cell);
+		*pp_spine != NULL && x_obj_type(*pp_spine) == NULL;
+		pp_spine = &x_restobj(*pp_spine)) {
+		*pp_spine = x_mklist(p_base,
+			x_firstobj(*pp_spine), x_restobj(*pp_spine));
+	}
+
+	return x_restobj(p_cell);
+}
+
+/**
  * Evaluate each element of a list, returning a new list of results.
  *
- * Recursively evaluates through the eval slot, rooting the tail on the
- * eval-list GC root so the garbage collector does not free remaining
- * arguments while evaluating the current one.
+ * The walk of x_eval_args, with x_eval_unstack called past the last
+ * element, so the list outlives the call.
  *
  * @param p_base  x_obj_t* -- Base (execution context)
  * @param p_vector  x_obj_t* -- Argument run: (args), the list of
  *                              unevaluated expressions
  * @return x_obj_t* -- New list of evaluated results, or NULL if empty
  *
- * @details **GC rooting protocol.**  Before evaluating the current
- *          element, the entire remaining arg list is pushed onto
- *          eval_list (a GC root on p_base) as a stack-allocated pair.
- *          This prevents the collector from freeing the rest of the
- *          list while the evaluation runs (which may trigger GC).  After
- *          evaluation, the root is popped.  The push/pop is O(1) per
- *          element, but the recursion itself is O(n) in C stack depth
- *          -- one frame per list element.  This is acceptable for
- *          argument lists (typically short) but would overflow on
- *          very long lists.
- *
- * @note Returns NULL for nil input (empty arg list), which is the
- *       identity for list construction.
- *
- * @see x_eval      -- evaluates a single expression
+ * @see x_eval_args -- the walk
  * @see x_eval_body -- iterative body evaluator (same GC rooting pattern)
  */
 x_obj_t *x_eval_list(x_obj_t *p_base, x_obj_t *p_vector)
 {
-	x_obj_t *p_args = x_obj(p_vector[0]);
-	x_obj_t *p_val, *p_rest;
-	x_obj_t **p_cell = x_heap_root_slot(p_base);
-	x_spair_t root = x_obj_set((x_obj_t *)x_type_pair_obj, X_OBJ_FLAG_NONE,
-		{ NULL }, { NULL });
+	x_spair_t head = x_obj_set(NULL, X_OBJ_FLAG_NONE, { NULL }, { NULL });
 
-	if (x_obj_isnil(p_base, p_args)) {
-		return NULL;
-	}
-
-	x_eval_spine_guard(p_base, p_args);
-
-	/* Root p_args so GC doesn't free rest while evaluating first; the
-	 * cell's rest slot then keeps the fresh result alive across the
-	 * recursion (a hold the eval-list idiom never covered -- only the
-	 * conservative scan did). */
-	x_firstobj((x_obj_t *)root) = p_args;
-	x_heap_root_push(p_cell, root);
-
-	p_val = x_eval_call(p_base, X_SLOT_EVAL, x_argrun({ .p = x_firstobj(p_args) }));
-	x_restobj((x_obj_t *)root) = p_val;
-
-	p_rest = x_eval_call(p_base, X_SLOT_EVAL_LIST, x_argrun({ .p = x_restobj(p_args) }));
-
-	x_heap_root_pop(p_cell);
-
-	return x_mklist(p_base, p_val, p_rest);
+	return x_eval_call(p_base, X_SLOT_EVAL_ARGS, x_argrun({ .p = x_obj(p_vector[0]) }, { .p = (x_obj_t *)head }, { .i = X_SLOT_EVAL_UNSTACK }, { .p = x_argrun({ .p = (x_obj_t *)head }) }));
 }
 
 /**
@@ -702,6 +757,8 @@ static x_satom_t x_type_heap_free_hook =
 static const x_fn_t x_eval_slot_fns[X_SLOT_LEN] = {
 	[X_SLOT_EVAL] = x_eval,
 	[X_SLOT_EVAL_LIST] = x_eval_list,
+	[X_SLOT_EVAL_ARGS] = x_eval_args,
+	[X_SLOT_EVAL_UNSTACK] = x_eval_unstack,
 	[X_SLOT_EVAL_BODY] = x_eval_body,
 	[X_SLOT_EVAL_BODY_TCO] = x_eval_body_tco,
 	[X_SLOT_EVAL_TCO_TRAMPOLINE] = x_eval_tco_trampoline,
