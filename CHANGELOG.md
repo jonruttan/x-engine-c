@@ -13,6 +13,8 @@ alongside the library changes they landed with.
 
 ## Unreleased
 
+## 0.2.33 — 2026-12-31
+
 **A body of one form makes no save-stack entry** ([#141]). `x_tco_enter`
 enters a body in its environment: a body of one form is handed to the
 trampoline with the caller's environment, and any other has it pushed
